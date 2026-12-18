@@ -119,6 +119,42 @@ export class OrderService {
     return data;
   }
 
+  /** Reads only status fields for one order owned by the authenticated user. */
+  async findStatus(userId: string, orderId: string): Promise<{
+    id: string;
+    status: string;
+    created_at: string;
+    updated_at: string;
+  }> {
+    const response = (await this.supabaseService
+      .getClient()
+      .from('orders')
+      .select('id, status, created_at, updated_at')
+      .eq('id', orderId)
+      .eq('user_id', userId)
+      .single()) as SupabaseQueryResult<{
+      id: string;
+      status: string;
+      created_at: string;
+      updated_at: string;
+    }>;
+    const { data, error } = response;
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        throw new HttpException('Order not found', HttpStatus.NOT_FOUND);
+      }
+      this.logger.error(`Error fetching order status ${orderId}: ${error.message}`);
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    if (!data) {
+      throw new HttpException('Order not found', HttpStatus.NOT_FOUND);
+    }
+
+    return data;
+  }
+
   /**
    * Creates an order from the user's cart.
    *

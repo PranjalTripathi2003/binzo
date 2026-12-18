@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AddressModule } from './modules/address/address.module';
+import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CartModule } from './modules/cart/cart.module';
 import { CategoryModule } from './modules/category/category.module';
@@ -27,6 +28,7 @@ import { SupabaseModule } from './modules/supabase/supabase.module';
     ProductModule,
     CartModule,
     OrderModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [AppService],

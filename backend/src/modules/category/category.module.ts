@@ -13,5 +13,6 @@ import { CategoryService } from './category.service';
   imports: [SupabaseModule],
   controllers: [CategoryController],
   providers: [CategoryService],
+  exports: [CategoryService],
 })
 export class CategoryModule {}

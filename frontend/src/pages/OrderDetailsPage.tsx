@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
@@ -55,6 +55,7 @@ const OrderDetailsPage = () => {
   // Delivery timer and Tip states
   const [now, setNow] = useState(() => Date.now());
   const [selectedTip, setSelectedTip] = useState<number | null>(null);
+  const statusSyncInProgress = useRef(false);
 
   // Cancel flow
   const [cancelLoading, setCancelLoading] = useState(false);
@@ -121,22 +122,48 @@ const OrderDetailsPage = () => {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Persist lifecycle status derived from the promised ETA.
+  // Persist ETA-driven lifecycle changes one valid backend transition at a time.
   useEffect(() => {
-    if (!order || !id || loading || error) return;
+    if (!order || !id || loading || error || statusSyncInProgress.current) return;
 
     const timeline = getOrderDeliveryTimeline(order, now);
     const nextStatus = timeline.computedStatus;
     const shouldPersist =
       nextStatus !== order.status &&
-      ["packed", "out_for_delivery", "success"].includes(nextStatus);
+      ["preparing", "packed", "out_for_delivery", "success"].includes(nextStatus);
 
     if (!shouldPersist) return;
 
-    queryClient.setQueryData(orderQueryKeys.detail(id), (current: typeof order) => current ? { ...current, status: nextStatus } : current);
-    updateOrderStatus(id, nextStatus)
-      .then(() => queryClient.invalidateQueries({ queryKey: orderQueryKeys.lists() }))
-      .catch(console.error);
+    const lifecycle = [
+      "pending",
+      "confirmed",
+      "preparing",
+      "packed",
+      "out_for_delivery",
+      "delivered",
+      "success",
+    ];
+    const currentIndex = lifecycle.indexOf(order.status);
+    const targetIndex = lifecycle.indexOf(nextStatus);
+    if (currentIndex < 0 || targetIndex <= currentIndex) return;
+
+    const transitions = lifecycle.slice(currentIndex + 1, targetIndex + 1);
+    statusSyncInProgress.current = true;
+
+    void (async () => {
+      try {
+        for (const status of transitions) {
+          const updatedOrder = await updateOrderStatus(id, status);
+          queryClient.setQueryData(orderQueryKeys.detail(id), updatedOrder);
+        }
+        await queryClient.invalidateQueries({ queryKey: orderQueryKeys.lists() });
+      } catch (statusError) {
+        console.error(statusError);
+        await queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(id) });
+      } finally {
+        statusSyncInProgress.current = false;
+      }
+    })();
   }, [order, now, loading, error, id, queryClient]);
 
   // Move the delivery marker along the route according to elapsed order time.

@@ -121,6 +121,29 @@ export class ProductService {
     return data;
   }
 
+  /** Reads one product_variants row by ID for current price and stock checks. */
+  async findVariantById(id: string): Promise<ProductVariantRow> {
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('product_variants')
+      .select('*')
+      .eq('id', id)
+      .returns<ProductVariantRow>()
+      .single();
+
+    if (error) {
+      if (error.code === 'PGRST116') {
+        throw new HttpException(
+          'Product variant not found',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      throw new HttpException(error.message, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+    return data as ProductVariantRow;
+  }
+
   /**
    * Creates a product plus its gallery images and variants.
    *
