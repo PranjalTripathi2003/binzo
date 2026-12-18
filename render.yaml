@@ -28,5 +28,7 @@ services:
         sync: false
       - key: FRONTEND_URL
         value: https://binzo.onrender.com
+      - key: MCP_SERVER_URL
+        value: https://binzo.onrender.com/api/ai/mcp
       - key: VITE_API_BASE_URL
         value: /api

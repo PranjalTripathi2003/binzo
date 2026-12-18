@@ -4,7 +4,6 @@ import {
   HttpCode,
   HttpStatus,
   Post,
-  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -14,8 +13,6 @@ import OpenAI from 'openai';
 import { DevelopmentOnlyGuard } from './development-only.guard';
 import { GenerateAiResponseDto } from './dto/generate-ai-response.dto';
 import { SearchEmbeddingsDto } from './embeddings/search-embeddings.dto';
-import { ToolCallingExperimentDto } from './tools/tool-calling-experiment.dto';
-import { SupabaseAuthGuard } from '../supabase/supabase-auth.guard';
 import { SearchKnowledgeDto } from './rag/search-knowledge.dto';
 
 /** Exposes the backend's development-only text generation endpoint. */
@@ -152,27 +149,6 @@ export class AiController {
       success: true,
       data,
       message: 'Knowledge-based answer generated',
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  /** POST /api/ai/tools/experiment runs product tools and resolves this authenticated user's cart preview decisions. */
-  @Post('tools/experiment')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(SupabaseAuthGuard)
-  async toolCallingExperiment(
-    @Req() request: { user: { userId: string } },
-    @Body() body: ToolCallingExperimentDto,
-  ) {
-    const result = await this.aiService.runToolCallingExperiment(
-      body.message.trim(),
-      request.user.userId,
-      body.confirmationId,
-    );
-    return {
-      success: true,
-      data: result,
-      message: 'Tool-calling experiment completed',
       timestamp: new Date().toISOString(),
     };
   }

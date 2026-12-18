@@ -1,0 +1,139 @@
+import {
+  All,
+  Controller,
+  Req,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod/v4';
+import { AiService } from './ai.service';
+import { SupabaseService } from '../supabase/supabase.service';
+import {
+  searchProductsTool,
+  getProductDetailsTool,
+  getProductPriceAndAvailabilityTool,
+} from './tools/product-tools';
+import { getCartTool, prepareCartChangeTool } from './tools/cart-tools';
+import { getOrderStatusTool } from './tools/order-tools';
+import { searchKnowledgeBaseTool } from './tools/knowledge-tools';
+
+/** Hosts Binzo's authenticated remote MCP endpoint for OpenAI Responses. */
+@Controller('ai')
+export class McpController {
+  constructor(
+    private readonly aiService: AiService,
+    private readonly supabaseService: SupabaseService,
+  ) {}
+
+  /** Handles Streamable HTTP MCP initialize, tool discovery, and tool calls at POST /api/ai/mcp. */
+  @All('mcp')
+  async handleMcpRequest(
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    const userId = await this.authenticate(request);
+    const server = new McpServer({
+      name: 'binzo-shopping-assistant',
+      version: '1.0.0',
+    });
+    this.registerTools(server, userId);
+
+    const transport = new NodeStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(request, response, request.body);
+    } finally {
+      await transport.close();
+      await server.close();
+    }
+  }
+
+  private async authenticate(request: Request): Promise<string> {
+    const authorization = request.headers.authorization?.trim();
+    const token = authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    if (!token) {
+      throw new UnauthorizedException('A Supabase access token is required.');
+    }
+
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .auth.getUser(token);
+    if (error || !data.user) {
+      throw new UnauthorizedException('Invalid or expired Supabase session.');
+    }
+    return data.user.id;
+  }
+
+  private registerTools(server: McpServer, userId: string): void {
+    const register = (
+      name: string,
+      description: string,
+      inputSchema: z.ZodType,
+    ) =>
+      server.registerTool(
+        name,
+        {
+          description,
+          inputSchema,
+          annotations: { readOnlyHint: true, destructiveHint: false },
+        },
+        async (args) => ({
+          content: [
+            {
+              type: 'text',
+              text: await this.aiService.executeMcpTool(name, args, userId),
+            },
+          ],
+        }),
+      );
+
+    register(
+      searchKnowledgeBaseTool.name,
+      searchKnowledgeBaseTool.description,
+      z.object({ query: z.string().min(1) }).strict(),
+    );
+    register(
+      searchProductsTool.name,
+      searchProductsTool.description,
+      z
+        .object({
+          query: z.string().min(1),
+          category_id: z.string().nullable(),
+        })
+        .strict(),
+    );
+    register(
+      getProductDetailsTool.name,
+      getProductDetailsTool.description,
+      z.object({ product_id: z.string().min(1) }).strict(),
+    );
+    register(
+      getProductPriceAndAvailabilityTool.name,
+      getProductPriceAndAvailabilityTool.description,
+      z.object({ product_id: z.string().min(1) }).strict(),
+    );
+    register(getCartTool.name, getCartTool.description, z.object({}).strict());
+    register(
+      prepareCartChangeTool.name,
+      prepareCartChangeTool.description,
+      z
+        .object({
+          variant_id: z.string().min(1),
+          quantity: z.number().int().min(1),
+        })
+        .strict(),
+    );
+    register(
+      getOrderStatusTool.name,
+      getOrderStatusTool.description,
+      z.object({ order_id: z.string().uuid() }).strict(),
+    );
+  }
+}
