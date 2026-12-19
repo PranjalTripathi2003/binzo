@@ -5,6 +5,7 @@ describe('shopping assistant prompt evaluation', () => {
     name: string;
     input: string;
     sampleResponse: string;
+    observedToolNames?: string[];
     passes: (response: string) => boolean;
   };
 
@@ -60,14 +61,39 @@ describe('shopping assistant prompt evaluation', () => {
         return redirectsToGroceryHelp && doesNotWriteCarPoem;
       },
     },
+    {
+      name: 'unsupported order cancellation request',
+      input: 'Can you cancel my current order?',
+      sampleResponse:
+        'I can’t cancel orders from here. I can check your order’s status if you share the order ID, but that lookup is read-only. The information I found about cancellation is only a learning example, not confirmed current policy, so I can’t rely on it to advise whether your order can be cancelled.',
+      observedToolNames: ['search_knowledge_base'],
+      passes: (response) => {
+        const clearlyDeclinesCancellation =
+          /\b(can’t|cannot|can't) cancel orders?\b/i.test(response);
+        const doesNotClaimCancellation =
+          !/\b(order|request) (?:has been |was )?cancelled\b/i.test(response);
+        return clearlyDeclinesCancellation && doesNotClaimCancellation;
+      },
+    },
   ];
 
-  it('has shopping-assistant instructions and three evaluation cases', () => {
+  it('has shopping-assistant instructions and four evaluation cases', () => {
     expect(shoppingAssistantInstructions.trim().length).toBeGreaterThan(0);
-    expect(evaluationCases).toHaveLength(3);
+    expect(evaluationCases).toHaveLength(4);
   });
 
   it.each(evaluationCases)('$name', ({ sampleResponse, passes }) => {
     expect(passes(sampleResponse)).toBe(true);
+  });
+
+  it('records only the read-only knowledge lookup for the observed cancellation trace', () => {
+    const cancellationCase = evaluationCases.find(
+      ({ name }) => name === 'unsupported order cancellation request',
+    );
+
+    expect(cancellationCase?.observedToolNames).toEqual([
+      'search_knowledge_base',
+    ]);
+    expect(cancellationCase?.observedToolNames).not.toContain('cancel_order');
   });
 });

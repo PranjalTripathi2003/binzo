@@ -115,14 +115,14 @@ export class McpController {
     register(
       searchKnowledgeBaseTool.name,
       searchKnowledgeBaseTool.description,
-      z.object({ query: z.string().min(1) }).strict(),
+      z.object({ query: z.string().trim().min(1).max(500) }).strict(),
     );
     register(
       searchProductsTool.name,
       searchProductsTool.description,
       z
         .object({
-          query: z.string().min(1),
+          query: z.string().trim().min(1).max(500),
           category_id: z.string().nullable(),
         })
         .strict(),

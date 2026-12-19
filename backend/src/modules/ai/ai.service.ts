@@ -1,6 +1,7 @@
 import {
   HttpException,
   HttpStatus,
+  InternalServerErrorException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -75,6 +76,23 @@ type PendingCartChange = {
   expiresAt: number;
 };
 
+type PendingCartChangeRow = {
+  confirmation_id: string;
+  user_id: string;
+  trace_id: string;
+  variant_id: string;
+  product_id: string;
+  product_name: string;
+  unit: string;
+  quantity: number;
+  quoted_unit_price: number | string;
+  expires_at: string;
+};
+
+// Provisioned directly in the Supabase cloud project for this learning step;
+// move its DDL into a tracked migration before reproducing other environments.
+const PENDING_CART_CHANGES_TABLE = 'ai_pending_cart_changes';
+
 type PendingCartChangePreview = Omit<
   PendingCartChange,
   'userId' | 'traceId' | 'expiresAt'
@@ -92,7 +110,6 @@ type ToolCallingResult = {
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
-  private readonly pendingCartChanges = new Map<string, PendingCartChange>();
 
   constructor(
     private readonly config: ConfigService,
@@ -1159,8 +1176,8 @@ export class AiService {
             quotedUnitPrice: currentVariant.price,
             expiresAt: Date.now() + 5 * 60 * 1000,
           };
-          this.removeExpiredPendingCartChanges();
-          this.pendingCartChanges.set(pending.confirmationId, pending);
+          await this.removeExpiredPendingCartChanges();
+          await this.createPendingCartChange(pending);
 
           const preview = this.toPendingCartChangePreview(pending);
           return JSON.stringify({
@@ -1189,8 +1206,8 @@ export class AiService {
     confirmationId: string,
     message: string,
   ): Promise<ToolCallingResult> {
-    const pending = this.pendingCartChanges.get(confirmationId);
-    if (!pending || pending.userId !== userId) {
+    const pending = await this.findPendingCartChange(userId, confirmationId);
+    if (!pending) {
       return {
         text: 'That cart preview is invalid or has expired. Please request a new preview.',
         pendingCartChanges: [],
@@ -1198,7 +1215,7 @@ export class AiService {
     }
 
     if (pending.expiresAt <= Date.now()) {
-      this.pendingCartChanges.delete(confirmationId);
+      await this.deletePendingCartChange(userId, confirmationId);
       return {
         text: 'That cart preview has expired. Please request a new preview.',
         pendingCartChanges: [],
@@ -1207,7 +1224,7 @@ export class AiService {
 
     const decision = this.readCartConfirmation(message);
     if (decision === 'cancel') {
-      this.pendingCartChanges.delete(confirmationId);
+      await this.deletePendingCartChange(userId, confirmationId);
       return {
         text: 'Okay, I cancelled that cart change.',
         pendingCartChanges: [],
@@ -1230,7 +1247,7 @@ export class AiService {
       );
 
       if (!currentVariant) {
-        this.pendingCartChanges.delete(confirmationId);
+        await this.deletePendingCartChange(userId, confirmationId);
         return {
           text: 'That product variant is no longer available. Nothing was added to your cart.',
           pendingCartChanges: [],
@@ -1243,7 +1260,7 @@ export class AiService {
         currentVariant.stock,
       );
       if (pending.quantity > availableToAdd) {
-        this.pendingCartChanges.delete(confirmationId);
+        await this.deletePendingCartChange(userId, confirmationId);
         return {
           text: `There are only ${availableToAdd} ${currentVariant.unit} available to add right now. Nothing was added to your cart.`,
           pendingCartChanges: [],
@@ -1251,7 +1268,6 @@ export class AiService {
       }
 
       if (currentVariant.price !== pending.quotedUnitPrice) {
-        this.pendingCartChanges.delete(confirmationId);
         const updatedPending: PendingCartChange = {
           ...pending,
           confirmationId: randomUUID(),
@@ -1261,10 +1277,17 @@ export class AiService {
           quotedUnitPrice: currentVariant.price,
           expiresAt: Date.now() + 5 * 60 * 1000,
         };
-        this.pendingCartChanges.set(
-          updatedPending.confirmationId,
+        const savedPending = await this.updatePendingCartChange(
+          userId,
+          confirmationId,
           updatedPending,
         );
+        if (!savedPending) {
+          return {
+            text: 'That cart preview is invalid or has expired. Please request a new preview.',
+            pendingCartChanges: [],
+          };
+        }
         const preview = this.toPendingCartChangePreview(updatedPending);
         return {
           text: `The price changed. The updated total is ${preview.subtotal}. Please review and confirm again.`,
@@ -1272,11 +1295,24 @@ export class AiService {
         };
       }
 
+      // Atomically consume this user-owned, unexpired preview before the cart
+      // write so simultaneous confirmations cannot add the same item twice.
+      const consumed = await this.deletePendingCartChange(
+        userId,
+        confirmationId,
+        true,
+      );
+      if (!consumed) {
+        return {
+          text: 'That cart preview is invalid or has expired. Please request a new preview.',
+          pendingCartChanges: [],
+        };
+      }
+
       await this.cartService.addToCart(userId, {
         variant_id: currentVariant.id,
         quantity: pending.quantity,
       });
-      this.pendingCartChanges.delete(confirmationId);
       return {
         text: `Confirmed. Added ${pending.quantity} × ${product.name} (${currentVariant.unit}) to your cart.`,
         pendingCartChanges: [],
@@ -1286,7 +1322,7 @@ export class AiService {
         error instanceof HttpException &&
         error.getStatus() === Number(HttpStatus.NOT_FOUND)
       ) {
-        this.pendingCartChanges.delete(confirmationId);
+        await this.deletePendingCartChange(userId, confirmationId);
         return {
           text: 'That product is no longer available. Nothing was added to your cart.',
           pendingCartChanges: [],
@@ -1354,12 +1390,158 @@ export class AiService {
     };
   }
 
-  private removeExpiredPendingCartChanges(): void {
-    const now = Date.now();
-    for (const [confirmationId, pending] of this.pendingCartChanges) {
-      if (pending.expiresAt <= now) {
-        this.pendingCartChanges.delete(confirmationId);
-      }
+  /** Persists a pending preview so it remains available across restarts and instances. */
+  private async createPendingCartChange(
+    pending: PendingCartChange,
+  ): Promise<void> {
+    const { error } = await this.supabaseService
+      .getClient()
+      .from(PENDING_CART_CHANGES_TABLE)
+      .insert(this.toPendingCartChangeRow(pending));
+
+    if (error) {
+      this.logger.error({
+        event: 'ai.cart_confirmation.create_failed',
+        traceId: pending.traceId,
+        errorCode: error.code,
+      });
+      throw new InternalServerErrorException(
+        'Could not save the cart preview. Please try again.',
+      );
     }
+  }
+
+  /** Retrieves a pending preview only when it belongs to the authenticated user. */
+  private async findPendingCartChange(
+    userId: string,
+    confirmationId: string,
+  ): Promise<PendingCartChange | null> {
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from(PENDING_CART_CHANGES_TABLE)
+      .select('*')
+      .eq('confirmation_id', confirmationId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) {
+      this.logger.error({
+        event: 'ai.cart_confirmation.read_failed',
+        errorCode: error.code,
+      });
+      throw new InternalServerErrorException(
+        'Could not retrieve the cart preview. Please try again.',
+      );
+    }
+
+    return data ? this.toPendingCartChange(data as PendingCartChangeRow) : null;
+  }
+
+  /** Refreshes a quote while rotating its confirmation ID and preserving user ownership. */
+  private async updatePendingCartChange(
+    userId: string,
+    previousConfirmationId: string,
+    pending: PendingCartChange,
+  ): Promise<PendingCartChange | null> {
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from(PENDING_CART_CHANGES_TABLE)
+      .update(this.toPendingCartChangeRow(pending))
+      .eq('confirmation_id', previousConfirmationId)
+      .eq('user_id', userId)
+      .gt('expires_at', new Date().toISOString())
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      this.logger.error({
+        event: 'ai.cart_confirmation.update_failed',
+        traceId: pending.traceId,
+        errorCode: error.code,
+      });
+      throw new InternalServerErrorException(
+        'Could not refresh the cart preview. Please try again.',
+      );
+    }
+
+    return data ? this.toPendingCartChange(data as PendingCartChangeRow) : null;
+  }
+
+  /** Deletes a preview owned by the user; optionally requires that it is still unexpired. */
+  private async deletePendingCartChange(
+    userId: string,
+    confirmationId: string,
+    onlyIfUnexpired = false,
+  ): Promise<boolean> {
+    let query = this.supabaseService
+      .getClient()
+      .from(PENDING_CART_CHANGES_TABLE)
+      .delete()
+      .eq('confirmation_id', confirmationId)
+      .eq('user_id', userId);
+
+    if (onlyIfUnexpired) {
+      query = query.gt('expires_at', new Date().toISOString());
+    }
+
+    const { data, error } = await query.select('confirmation_id').maybeSingle();
+
+    if (error) {
+      this.logger.error({
+        event: 'ai.cart_confirmation.delete_failed',
+        errorCode: error.code,
+      });
+      throw new InternalServerErrorException(
+        'Could not resolve the cart preview. Please try again.',
+      );
+    }
+
+    return Boolean(data);
+  }
+
+  /** Best-effort cleanup keeps expired previews from accumulating in Supabase. */
+  private async removeExpiredPendingCartChanges(): Promise<void> {
+    const { error } = await this.supabaseService
+      .getClient()
+      .from(PENDING_CART_CHANGES_TABLE)
+      .delete()
+      .lte('expires_at', new Date().toISOString());
+
+    if (error) {
+      this.logger.warn({
+        event: 'ai.cart_confirmation.cleanup_failed',
+        errorCode: error.code,
+      });
+    }
+  }
+
+  private toPendingCartChangeRow(pending: PendingCartChange) {
+    return {
+      confirmation_id: pending.confirmationId,
+      user_id: pending.userId,
+      trace_id: pending.traceId,
+      variant_id: pending.variantId,
+      product_id: pending.productId,
+      product_name: pending.productName,
+      unit: pending.unit,
+      quantity: pending.quantity,
+      quoted_unit_price: pending.quotedUnitPrice,
+      expires_at: new Date(pending.expiresAt).toISOString(),
+    };
+  }
+
+  private toPendingCartChange(row: PendingCartChangeRow): PendingCartChange {
+    return {
+      confirmationId: row.confirmation_id,
+      userId: row.user_id,
+      traceId: row.trace_id,
+      variantId: row.variant_id,
+      productId: row.product_id,
+      productName: row.product_name,
+      unit: row.unit,
+      quantity: row.quantity,
+      quotedUnitPrice: Number(row.quoted_unit_price),
+      expiresAt: new Date(row.expires_at).getTime(),
+    };
   }
 }
