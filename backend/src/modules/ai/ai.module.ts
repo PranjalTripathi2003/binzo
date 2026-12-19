@@ -8,11 +8,12 @@ import { CartModule } from '../cart/cart.module';
 import { OrderModule } from '../order/order.module';
 import { McpController } from './mcp.controller';
 import { ToolCallingController } from './tool-calling.controller';
+import { AiRequestLimitService } from './ai-request-limit.service';
 
 /** Wires the development AI endpoint and its OpenAI service. */
 @Module({
   imports: [ProductModule, CategoryModule, CartModule, OrderModule],
   controllers: [AiController, McpController, ToolCallingController],
-  providers: [AiService, DevelopmentOnlyGuard],
+  providers: [AiService, DevelopmentOnlyGuard, AiRequestLimitService],
 })
 export class AiModule {}

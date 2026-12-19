@@ -89,8 +89,7 @@ type PendingCartChangeRow = {
   expires_at: string;
 };
 
-// Provisioned directly in the Supabase cloud project for this learning step;
-// move its DDL into a tracked migration before reproducing other environments.
+// Schema is tracked in supabase/migrations/20261219090000_add_ai_pending_cart_changes.sql.
 const PENDING_CART_CHANGES_TABLE = 'ai_pending_cart_changes';
 
 type PendingCartChangePreview = Omit<

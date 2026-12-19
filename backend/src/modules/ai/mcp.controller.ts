@@ -20,6 +20,7 @@ import {
 import { getCartTool, prepareCartChangeTool } from './tools/cart-tools';
 import { getOrderStatusTool } from './tools/order-tools';
 import { searchKnowledgeBaseTool } from './tools/knowledge-tools';
+import { AiRequestLimitService } from './ai-request-limit.service';
 
 /** Hosts Binzo's authenticated remote MCP endpoint for OpenAI Responses. */
 @Controller('ai')
@@ -27,6 +28,7 @@ export class McpController {
   constructor(
     private readonly aiService: AiService,
     private readonly supabaseService: SupabaseService,
+    private readonly aiRequestLimitService: AiRequestLimitService,
   ) {}
 
   /** Handles Streamable HTTP MCP initialize, tool discovery, and tool calls at POST /api/ai/mcp. */
@@ -36,6 +38,7 @@ export class McpController {
     @Res() response: Response,
   ): Promise<void> {
     const userId = await this.authenticate(request);
+    this.aiRequestLimitService.consumeMcpRequest(userId);
     const requestedTraceId = request.query.trace_id;
     const traceId =
       typeof requestedTraceId === 'string' &&
