@@ -65,6 +65,7 @@ const shoppingAssistantToolInstructions = [
 type PendingCartChange = {
   confirmationId: string;
   userId: string;
+  traceId: string;
   variantId: string;
   productId: string;
   productName: string;
@@ -76,7 +77,7 @@ type PendingCartChange = {
 
 type PendingCartChangePreview = Omit<
   PendingCartChange,
-  'userId' | 'expiresAt'
+  'userId' | 'traceId' | 'expiresAt'
 > & {
   subtotal: number;
   status: 'awaiting_confirmation';
@@ -178,6 +179,7 @@ export class AiService {
     }
 
     const client = new OpenAI({ apiKey, maxRetries: 0 });
+    const traceId = randomUUID();
     const mcpServerUrl = this.config.get<string>('MCP_SERVER_URL')?.trim();
     if (!mcpServerUrl) {
       throw new ServiceUnavailableException(
@@ -185,28 +187,62 @@ export class AiService {
       );
     }
 
-    const response = await client.responses.create({
-      model,
-      instructions: shoppingAssistantToolInstructions,
-      input: message.trim(),
-      tools: [
-        {
-          type: 'mcp',
-          server_label: 'binzo',
-          server_description:
-            'Authenticated product catalog, knowledge base, cart preview, and order status tools for Binzo.',
-          server_url: mcpServerUrl,
-          authorization: accessToken,
-          require_approval: 'never',
-          allowed_tools: [
-            searchKnowledgeBaseTool.name,
-            ...productTools.map((tool) => tool.name),
-            getCartTool.name,
-            prepareCartChangeTool.name,
-            getOrderStatusTool.name,
-          ],
-        },
-      ],
+    const startedAt = performance.now();
+    this.logger.debug({ event: 'ai.trace.started', traceId, model });
+    let response: OpenAI.Responses.Response;
+    try {
+      const mcpUrl = new URL(mcpServerUrl);
+      mcpUrl.searchParams.set('trace_id', traceId);
+      response = await client.responses.create({
+        model,
+        instructions: shoppingAssistantToolInstructions,
+        input: message.trim(),
+        tools: [
+          {
+            type: 'mcp',
+            server_label: 'binzo',
+            server_description:
+              'Authenticated product catalog, knowledge base, cart preview, and order status tools for Binzo.',
+            server_url: mcpUrl.toString(),
+            authorization: accessToken,
+            require_approval: 'never',
+            allowed_tools: [
+              searchKnowledgeBaseTool.name,
+              ...productTools.map((tool) => tool.name),
+              getCartTool.name,
+              prepareCartChangeTool.name,
+              getOrderStatusTool.name,
+            ],
+          },
+        ],
+      });
+    } catch (error) {
+      this.logger.error({
+        event: 'ai.trace.failed',
+        traceId,
+        model,
+        durationMs: Math.round(performance.now() - startedAt),
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      throw error;
+    }
+    const mcpCalls = response.output
+      .filter((item) => item.type === 'mcp_call')
+      .map((item) => ({
+        callId: item.id,
+        toolName: item.name,
+        status: item.status ?? 'unknown',
+        failed: Boolean(item.error),
+      }));
+    this.logger.debug({
+      event: 'ai.trace.completed',
+      traceId,
+      responseId: response.id,
+      model: response.model,
+      durationMs: Math.round(performance.now() - startedAt),
+      inputTokens: response.usage?.input_tokens,
+      outputTokens: response.usage?.output_tokens,
+      tools: mcpCalls,
     });
     const pendingCartChanges = response.output.flatMap((item) => {
       if (
@@ -232,8 +268,42 @@ export class AiService {
   }
 
   /** Executes one authenticated MCP tool using the same catalog, knowledge, cart, and order services. */
-  executeMcpTool(name: string, args: unknown, userId: string): Promise<string> {
-    return this.executeAssistantTool(name, args, userId);
+  async executeMcpTool(
+    name: string,
+    args: unknown,
+    userId: string,
+    traceId: string,
+  ): Promise<string> {
+    const startedAt = performance.now();
+    this.logger.debug({
+      event: 'ai.trace.tool.started',
+      traceId,
+      toolName: name,
+    });
+    try {
+      const output = await this.executeAssistantTool(
+        name,
+        args,
+        userId,
+        traceId,
+      );
+      this.logger.debug({
+        event: 'ai.trace.tool.completed',
+        traceId,
+        toolName: name,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      return output;
+    } catch (error) {
+      this.logger.error({
+        event: 'ai.trace.tool.failed',
+        traceId,
+        toolName: name,
+        durationMs: Math.round(performance.now() - startedAt),
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      throw error;
+    }
   }
 
   /** Invokes the embedding exercise with development configuration. */
@@ -814,6 +884,7 @@ export class AiService {
     name: string,
     rawArgs: unknown,
     userId: string,
+    traceId: string,
   ): Promise<string> {
     let args: {
       query?: unknown;
@@ -840,6 +911,20 @@ export class AiService {
           false,
           5,
         );
+        this.logger.debug({
+          event: 'ai.trace.retrieval.completed',
+          traceId,
+          source: 'knowledge_base',
+          resultCount: chunks.length,
+          candidates: chunks.map((chunk, index) => ({
+            rank: index + 1,
+            chunkId: chunk.chunk_id,
+            documentId: chunk.document_id,
+            sectionTitle: chunk.section_title,
+            similarity: chunk.similarity,
+            effectivePolicy: chunk.effective_policy,
+          })),
+        });
 
         return JSON.stringify({
           sourceType: 'knowledge_document',
@@ -895,6 +980,17 @@ export class AiService {
           categoryId,
           args.query.trim(),
         );
+        this.logger.debug({
+          event: 'ai.trace.retrieval.completed',
+          traceId,
+          source: 'product_catalog',
+          resultCount: products.length,
+          categoryFiltered: Boolean(categoryId),
+          candidates: products.map((product, index) => ({
+            rank: index + 1,
+            productId: product.id,
+          })),
+        });
         return JSON.stringify(products);
       }
       case 'get_cart': {
@@ -1054,6 +1150,7 @@ export class AiService {
           const pending: PendingCartChange = {
             confirmationId: randomUUID(),
             userId,
+            traceId,
             variantId: currentVariant.id,
             productId: product.id,
             productName: product.name,

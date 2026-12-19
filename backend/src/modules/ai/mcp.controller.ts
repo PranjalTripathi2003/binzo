@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
@@ -35,11 +36,19 @@ export class McpController {
     @Res() response: Response,
   ): Promise<void> {
     const userId = await this.authenticate(request);
+    const requestedTraceId = request.query.trace_id;
+    const traceId =
+      typeof requestedTraceId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        requestedTraceId,
+      )
+        ? requestedTraceId
+        : randomUUID();
     const server = new McpServer({
       name: 'binzo-shopping-assistant',
       version: '1.0.0',
     });
-    this.registerTools(server, userId);
+    this.registerTools(server, userId, traceId);
 
     const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -71,7 +80,11 @@ export class McpController {
     return data.user.id;
   }
 
-  private registerTools(server: McpServer, userId: string): void {
+  private registerTools(
+    server: McpServer,
+    userId: string,
+    traceId: string,
+  ): void {
     const register = (
       name: string,
       description: string,
@@ -88,7 +101,12 @@ export class McpController {
           content: [
             {
               type: 'text',
-              text: await this.aiService.executeMcpTool(name, args, userId),
+              text: await this.aiService.executeMcpTool(
+                name,
+                args,
+                userId,
+                traceId,
+              ),
             },
           ],
         }),
