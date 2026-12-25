@@ -24,7 +24,11 @@ import { ProductService } from '../product/product.service';
 import { CategoryService } from '../category/category.service';
 import { CartService } from '../cart/cart.service';
 import { OrderService } from '../order/order.service';
-import { productTools, productToolsInstructions } from './tools/product-tools';
+import {
+  productTools,
+  productToolsInstructions,
+  searchProductsTool,
+} from './tools/product-tools';
 import {
   cartToolsInstructions,
   getCartTool,
@@ -103,6 +107,13 @@ type PendingCartChangePreview = Omit<
 type ToolCallingResult = {
   text: string;
   pendingCartChanges: PendingCartChangePreview[];
+  products?: AssistantProductPreview[];
+};
+
+type AssistantProductPreview = {
+  id: string;
+  name: string;
+  imageUrl?: string;
 };
 
 /** Prepares the OpenAI SDK client and model for the local text exercise. */
@@ -177,6 +188,7 @@ export class AiService {
     userId: string,
     accessToken: string,
     confirmationId?: string,
+    history: readonly ConversationMessageDto[] = [],
   ): Promise<ToolCallingResult> {
     if (confirmationId) {
       return this.confirmPreparedChange(userId, confirmationId, message);
@@ -212,7 +224,9 @@ export class AiService {
       response = await client.responses.create({
         model,
         instructions: shoppingAssistantToolInstructions,
-        input: message.trim(),
+        input: history.length
+          ? this.buildConversationInput(history, message.trim())
+          : message.trim(),
         tools: [
           {
             type: 'mcp',
@@ -233,13 +247,31 @@ export class AiService {
         ],
       });
     } catch (error) {
+      const apiError =
+        typeof error === 'object' && error !== null
+          ? (error as {
+              status?: unknown;
+              code?: unknown;
+              param?: unknown;
+              requestID?: unknown;
+            })
+          : undefined;
       this.logger.error({
         event: 'ai.trace.failed',
         traceId,
         model,
         durationMs: Math.round(performance.now() - startedAt),
         errorType: error instanceof Error ? error.name : 'UnknownError',
+        status: apiError?.status,
+        code: apiError?.code,
+        param: apiError?.param,
+        requestId: apiError?.requestID,
       });
+      if (apiError?.status === 424 && apiError.param === 'tools') {
+        throw new ServiceUnavailableException(
+          'Binzo’s assistant tools are temporarily unavailable. Please try again shortly.',
+        );
+      }
       throw error;
     }
     const mcpCalls = response.output
@@ -280,7 +312,96 @@ export class AiService {
       }
     });
 
-    return { text: response.output_text, pendingCartChanges };
+    return {
+      text: response.output_text,
+      pendingCartChanges,
+      products: this.readAssistantProductPreviews(response.output),
+    };
+  }
+
+  private readAssistantProductPreviews(
+    output: OpenAI.Responses.Response['output'],
+  ): AssistantProductPreview[] {
+    const productsById = new Map<string, AssistantProductPreview>();
+
+    for (const item of output) {
+      if (item.type !== 'mcp_call' || item.name !== searchProductsTool.name) {
+        continue;
+      }
+
+      try {
+        const result: unknown = JSON.parse(item.output ?? 'null');
+        if (!Array.isArray(result)) continue;
+
+        for (const candidate of result) {
+          if (
+            typeof candidate !== 'object' ||
+            candidate === null ||
+            !('id' in candidate) ||
+            typeof candidate.id !== 'string' ||
+            !('name' in candidate) ||
+            typeof candidate.name !== 'string'
+          ) {
+            continue;
+          }
+
+          let imageUrl: string | undefined;
+          if (
+            'product_variants' in candidate &&
+            Array.isArray(candidate.product_variants)
+          ) {
+            const variant = candidate.product_variants[0];
+            if (typeof variant === 'object' && variant !== null) {
+              if (
+                'product_variant_images' in variant &&
+                Array.isArray(variant.product_variant_images)
+              ) {
+                const image = variant.product_variant_images.find(
+                  (entry) =>
+                    typeof entry === 'object' &&
+                    entry !== null &&
+                    'image_url' in entry &&
+                    typeof entry.image_url === 'string',
+                );
+                if (image && 'image_url' in image) imageUrl = image.image_url;
+              }
+              if (
+                !imageUrl &&
+                'image_url' in variant &&
+                typeof variant.image_url === 'string'
+              ) {
+                imageUrl = variant.image_url;
+              }
+            }
+          }
+
+          if (
+            !imageUrl &&
+            'product_images' in candidate &&
+            Array.isArray(candidate.product_images)
+          ) {
+            const image = candidate.product_images.find(
+              (entry) =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                'image_url' in entry &&
+                typeof entry.image_url === 'string',
+            );
+            if (image && 'image_url' in image) imageUrl = image.image_url;
+          }
+
+          productsById.set(candidate.id, {
+            id: candidate.id,
+            name: candidate.name,
+            imageUrl,
+          });
+        }
+      } catch {
+        // A malformed tool result should not prevent the text answer being returned.
+      }
+    }
+
+    return [...productsById.values()];
   }
 
   /** Executes one authenticated MCP tool using the same catalog, knowledge, cart, and order services. */

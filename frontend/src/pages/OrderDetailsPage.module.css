@@ -1,17 +1,37 @@
 .page {
   min-height: 100vh;
   background-color: #f3f4f6;
-  font-family: 'Inter', sans-serif;
+  font-family: "Inter", sans-serif;
   color: #1f2937;
 }
 
+.accountLayout {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 0 2rem 1.5rem;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.content {
+  min-width: 0;
+  padding-top: 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 .header {
-  background-color: #4F46E5; /* Binzo Indigo */
-  color: #ffffff;
-  padding: 1.25rem 2rem;
+  background-color: #ffffff;
+  color: #111827;
+  padding: 1rem 1.5rem;
   text-align: center;
   position: relative;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .headerBackBtn {
@@ -21,7 +41,7 @@
   transform: translateY(-50%);
   background: none;
   border: none;
-  color: #ffffff;
+  color: #4f46e5;
   font-size: 1.25rem;
   cursor: pointer;
   display: flex;
@@ -34,7 +54,7 @@
 }
 
 .headerBackBtn:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: #eef2ff;
 }
 
 .headerTitle {
@@ -46,32 +66,24 @@
 
 .headerSubtitle {
   font-size: 0.875rem;
-  opacity: 0.85;
+  color: #64748b;
   margin: 0.2rem 0 0 0;
   font-weight: 400;
 }
 
 .container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 1.5rem 2rem;
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr 420px;
-  grid-template-rows: auto;
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   align-items: start;
 }
 
-/* Left column: map card spans full height */
 .mapColumn {
-  position: sticky;
-  top: 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0;
 }
 
-/* Right column: stacked detail cards */
 .detailColumn {
   display: flex;
   flex-direction: column;
@@ -80,36 +92,36 @@
 
 .mapCard {
   background: #ffffff;
-  border-radius: 20px;
+  border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.07);
   border: 1px solid #e5e7eb;
 }
 
 .mapWrapper {
-  height: 420px;
+  height: 400px;
   width: 100%;
   position: relative;
 }
 
 .mapOverlayStatus {
   background-color: #ffffff;
-  padding: 1.25rem;
-  border-top: 1px solid #e5e7eb;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: center;
 }
 
 .etaTitle {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 700;
-  text-transform: uppercase;
-  color: #6b7280;
+  color: #111827;
   margin: 0;
 }
 
 .etaText {
   font-size: 1.5rem;
   font-weight: 900;
-  color: #4F46E5;
+  color: #168b35;
   margin: 0.2rem 0 0 0;
 }
 
@@ -123,7 +135,7 @@
 
 .progressBar {
   height: 100%;
-  background-color: #4F46E5;
+  background-color: #4f46e5;
   border-radius: 3px;
   transition: width 1s ease-in-out;
 }
@@ -184,7 +196,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #4F46E5;
+  color: #4f46e5;
   font-size: 1.1rem;
   cursor: pointer;
   transition: background-color 0.2s;
@@ -195,7 +207,7 @@
 }
 
 .partnerStatusText {
-  background-color: #EEF2FF;
+  background-color: #eef2ff;
   border: 1px solid #c7d2fe;
   color: #4338ca;
   padding: 0.75rem 1rem;
@@ -254,9 +266,9 @@
 }
 
 .tipBtnSelected {
-  background-color: #EEF2FF;
-  border-color: #4F46E5;
-  color: #4F46E5;
+  background-color: #eef2ff;
+  border-color: #4f46e5;
+  color: #4f46e5;
 }
 
 .summaryCard {
@@ -412,13 +424,15 @@
   color: #dc2626;
   font-size: 0.95rem;
   font-weight: 700;
-  font-family: 'Inter', sans-serif;
+  font-family: "Inter", sans-serif;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  transition: background-color 0.18s, border-color 0.18s;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s;
 }
 
 .cancelOrderBtn:hover:not(:disabled) {
@@ -516,7 +530,7 @@
   color: #374151;
   font-size: 0.95rem;
   font-weight: 700;
-  font-family: 'Inter', sans-serif;
+  font-family: "Inter", sans-serif;
   cursor: pointer;
   transition: background-color 0.15s;
 }
@@ -539,7 +553,7 @@
   color: #ffffff;
   font-size: 0.95rem;
   font-weight: 700;
-  font-family: 'Inter', sans-serif;
+  font-family: "Inter", sans-serif;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -555,4 +569,68 @@
 .modalCancelBtn:disabled {
   opacity: 0.7;
   cursor: not-allowed;
+}
+
+@media (max-width: 1120px) {
+  .accountLayout {
+    grid-template-columns: 240px minmax(0, 1fr);
+    padding: 0 1.25rem 1.25rem;
+  }
+
+  .mapWrapper {
+    height: 360px;
+  }
+}
+
+@media (max-width: 720px) {
+  .accountLayout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem;
+    gap: 1rem;
+  }
+
+  .content {
+    padding-top: 0;
+  }
+
+  .header {
+    padding: 0.9rem 3.5rem;
+  }
+
+  .headerTitle {
+    font-size: 1.1rem;
+  }
+
+  .headerSubtitle {
+    font-size: 0.78rem;
+  }
+
+  .headerBackBtn {
+    left: 0.75rem;
+  }
+
+  .mapWrapper {
+    height: 300px;
+  }
+
+  .etaText {
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .accountLayout {
+    padding: 0.75rem;
+  }
+
+  .partnerCard,
+  .tipCard,
+  .deliveryAddressCard,
+  .summaryCard {
+    padding: 1rem;
+  }
+
+  .mapWrapper {
+    height: 260px;
+  }
 }

@@ -5,65 +5,6 @@
   background: #ffffff;
 }
 
-.sidebar {
-  width: 260px;
-  height: 260px;
-  background: #ffffff;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  margin: 3rem auto;
-}
-
-.sidebarHeader {
-  height: 65px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #000000;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.sidebarLink {
-  width: 100%;
-  height: 65px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  border: none;
-  border-bottom: 1px solid #f1f5f9;
-  background: #ffffff;
-  color: #000000;
-  font-size: 1.05rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.sidebarLink:last-child {
-  border-bottom: none;
-}
-
-.sidebarLinkActive {
-  background: #eef2ff;
-  color: #4f46e5;
-}
-
-.sidebarLink:hover {
-  background-color: #f8fafc;
-}
-
-.sidebarLink i {
-  font-size: 1.25rem;
-  color: #000000;
-}
-
 .content {
   background: #f7f8fc;
   padding: 3rem 2rem;

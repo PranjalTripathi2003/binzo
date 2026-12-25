@@ -38,6 +38,7 @@ export class ToolCallingController {
       request.user.userId,
       request.supabaseAccessToken,
       body.confirmationId,
+      body.history,
     );
     return {
       success: true,

@@ -1,6 +1,7 @@
 import {
   All,
   Controller,
+  Logger,
   Req,
   Res,
   UnauthorizedException,
@@ -25,6 +26,8 @@ import { AiRequestLimitService } from './ai-request-limit.service';
 /** Hosts Binzo's authenticated remote MCP endpoint for OpenAI Responses. */
 @Controller('ai')
 export class McpController {
+  private readonly logger = new Logger(McpController.name);
+
   constructor(
     private readonly aiService: AiService,
     private readonly supabaseService: SupabaseService,
@@ -59,8 +62,34 @@ export class McpController {
     });
 
     try {
+      this.logger.debug({
+        event: 'ai.mcp.request.started',
+        traceId,
+        httpMethod: request.method,
+        mcpMethod:
+          typeof request.body?.method === 'string'
+            ? request.body.method
+            : 'unknown',
+      });
       await server.connect(transport);
       await transport.handleRequest(request, response, request.body);
+      this.logger.debug({
+        event: 'ai.mcp.request.completed',
+        traceId,
+        httpStatus: response.statusCode,
+      });
+    } catch (error) {
+      this.logger.error({
+        event: 'ai.mcp.request.failed',
+        traceId,
+        httpMethod: request.method,
+        mcpMethod:
+          typeof request.body?.method === 'string'
+            ? request.body.method
+            : 'unknown',
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      throw error;
     } finally {
       await transport.close();
       await server.close();

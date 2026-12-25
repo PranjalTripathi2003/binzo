@@ -33,6 +33,8 @@ export type Order = {
   total_amount: number | string;
   created_at: string;
   delivery_eta_minutes?: number | string | null;
+  delivery_address_label?: string | null;
+  delivery_address?: string | null;
   addresses?: {
     label: string;
     address: string;

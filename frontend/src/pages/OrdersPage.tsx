@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import Navbar from "../components/Navbar/Navbar";
-import { getCurrentUser, logout } from "../services/auth";
+import { getCurrentUser } from "../services/auth";
 import { useOrdersQuery } from "../services/orders";
 import {
   createAddress,
@@ -12,6 +12,7 @@ import {
 import { addressQueryKeys } from "../services/addresses";
 import LocationMap from "../components/Navbar/LocationMap";
 import { getOrderDeliveryTimeline } from "../utils/delivery";
+import AccountSidebar from "../components/AccountSidebar/AccountSidebar";
 import styles from "./OrdersPage.module.css";
 
 const OrdersPage = () => {
@@ -21,11 +22,16 @@ const OrdersPage = () => {
   const queryClient = useQueryClient();
   const authenticated = Boolean(localStorage.getItem("access_token"));
   const [sessionReady, setSessionReady] = useState(false);
-  const ordersQuery = useOrdersQuery(sessionReady && authenticated && view === "orders");
-  const addressesQuery = useAddressesQuery(sessionReady && authenticated && view === "addresses");
+  const ordersQuery = useOrdersQuery(
+    sessionReady && authenticated && view === "orders",
+  );
+  const addressesQuery = useAddressesQuery(
+    sessionReady && authenticated && view === "addresses",
+  );
   const orders = ordersQuery.data ?? [];
   const addresses = addressesQuery.data ?? [];
-  const isLoading = view === "orders" ? ordersQuery.isPending : addressesQuery.isPending;
+  const isLoading =
+    view === "orders" ? ordersQuery.isPending : addressesQuery.isPending;
   const hasError = ordersQuery.isError;
   const addressError = addressesQuery.isError;
 
@@ -64,7 +70,6 @@ const OrdersPage = () => {
         navigate("/");
         return;
       }
-
     };
 
     checkSession();
@@ -118,7 +123,9 @@ const OrdersPage = () => {
     setDeletingId(id);
     try {
       await deleteAddress(id);
-      await queryClient.invalidateQueries({ queryKey: addressQueryKeys.list() });
+      await queryClient.invalidateQueries({
+        queryKey: addressQueryKeys.list(),
+      });
     } catch {
       // keep the address in the list if deletion fails
     } finally {
@@ -155,7 +162,9 @@ const OrdersPage = () => {
         address: completeAddressString,
         is_default: addresses.length === 0,
       });
-      await queryClient.invalidateQueries({ queryKey: addressQueryKeys.list() });
+      await queryClient.invalidateQueries({
+        queryKey: addressQueryKeys.list(),
+      });
       closeModal();
     } catch {
       setFormError("Failed to save address. Please try again.");
@@ -168,46 +177,7 @@ const OrdersPage = () => {
     <>
       <Navbar />
       <div className={styles.page}>
-        <aside className={styles.sidebar}>
-          <div className={styles.sidebarHeader}>My Account</div>
-          <button
-            className={`${styles.sidebarLink} ${
-              view === "addresses" ? styles.sidebarLinkActive : ""
-            }`}
-            type="button"
-            onClick={() => navigate("/orders/addresses")}
-          >
-            <i className="fa-solid fa-map-location-dot" />
-            <span>Saved Addresses</span>
-          </button>
-          <button
-            className={`${styles.sidebarLink} ${
-              view === "orders" ? styles.sidebarLinkActive : ""
-            }`}
-            type="button"
-            onClick={() => navigate("/orders")}
-          >
-            <i className="fa-solid fa-receipt" />
-            <span>My Orders</span>
-          </button>
-          <button
-            className={styles.sidebarLink}
-            type="button"
-            onClick={async () => {
-              try {
-                await logout();
-              } catch {
-                // Clear the local session even when the server is unavailable.
-              }
-              localStorage.removeItem("access_token");
-              localStorage.removeItem("refresh_token");
-              navigate("/");
-            }}
-          >
-            <i className="fa-solid fa-right-from-bracket" />
-            <span>Logout</span>
-          </button>
-        </aside>
+        <AccountSidebar activeSection={view} />
 
         <main className={styles.content}>
           {view === "addresses" ? (
@@ -486,77 +456,77 @@ const OrdersPage = () => {
                   const isCancelled = timeline.computedStatus === "cancelled";
 
                   return (
-                  <article
-                    key={order.id}
-                    className={`${styles.orderCard} ${
-                      isDelivered
-                        ? styles.orderCardSuccess
-                        : isCancelled
-                        ? styles.orderCardCancel
-                        : styles.orderCardDelivering
-                    }`}
-                    onClick={() => navigate(`/order/${order.id}`)}
-                  >
-                    <div className={styles.orderHeader}>
-                      <span
-                        className={
-                          isDelivered
-                            ? styles.statusBadgeSuccess
-                            : isCancelled
-                            ? styles.statusBadgeCancel
-                            : styles.statusBadgeDelivering
-                        }
-                      >
-                        <i
+                    <article
+                      key={order.id}
+                      className={`${styles.orderCard} ${
+                        isDelivered
+                          ? styles.orderCardSuccess
+                          : isCancelled
+                            ? styles.orderCardCancel
+                            : styles.orderCardDelivering
+                      }`}
+                      onClick={() => navigate(`/order/${order.id}`)}
+                    >
+                      <div className={styles.orderHeader}>
+                        <span
                           className={
                             isDelivered
-                              ? "fa-solid fa-check"
+                              ? styles.statusBadgeSuccess
                               : isCancelled
-                              ? "fa-solid fa-xmark"
-                              : "fa-solid fa-truck-fast"
-                          }
-                        />
-                      </span>
-                      <div className={styles.orderInfo}>
-                        <h2>
-                          {isDelivered
-                            ? "Order Delivered"
-                            : isCancelled
-                            ? "Order Cancelled"
-                            : `Arriving in ${timeline.remainingMinutes} minutes`}
-                        </h2>
-                        <p>
-                          ₹{order.total_amount} •{" "}
-                          {new Date(order.created_at).toLocaleString()}
-                        </p>
-                      </div>
-                      <i
-                        className={`fa-solid fa-arrow-right ${styles.arrowIcon}`}
-                      />
-                    </div>
-                    <div className={styles.orderPreview}>
-                      {(order.order_items ?? []).map((item) => (
-                        <div
-                          key={item.id}
-                          className={styles.orderImagePlaceholder}
-                          title={
-                            item.product_variants?.products?.name ?? "Item"
+                                ? styles.statusBadgeCancel
+                                : styles.statusBadgeDelivering
                           }
                         >
-                          <img
-                            src={
-                              item.product_variants?.image_url ??
-                              "/images/milk.png"
+                          <i
+                            className={
+                              isDelivered
+                                ? "fa-solid fa-check"
+                                : isCancelled
+                                  ? "fa-solid fa-xmark"
+                                  : "fa-solid fa-truck-fast"
                             }
-                            alt={
+                          />
+                        </span>
+                        <div className={styles.orderInfo}>
+                          <h2>
+                            {isDelivered
+                              ? "Order Delivered"
+                              : isCancelled
+                                ? "Order Cancelled"
+                                : `Arriving in ${timeline.remainingMinutes} minutes`}
+                          </h2>
+                          <p>
+                            ₹{order.total_amount} •{" "}
+                            {new Date(order.created_at).toLocaleString()}
+                          </p>
+                        </div>
+                        <i
+                          className={`fa-solid fa-arrow-right ${styles.arrowIcon}`}
+                        />
+                      </div>
+                      <div className={styles.orderPreview}>
+                        {(order.order_items ?? []).map((item) => (
+                          <div
+                            key={item.id}
+                            className={styles.orderImagePlaceholder}
+                            title={
                               item.product_variants?.products?.name ?? "Item"
                             }
-                            className={styles.orderImage}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </article>
+                          >
+                            <img
+                              src={
+                                item.product_variants?.image_url ??
+                                "/images/milk.png"
+                              }
+                              alt={
+                                item.product_variants?.products?.name ?? "Item"
+                              }
+                              className={styles.orderImage}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </article>
                   );
                 })
               )}

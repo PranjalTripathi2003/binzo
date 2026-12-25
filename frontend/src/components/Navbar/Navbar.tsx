@@ -297,6 +297,12 @@ const Navbar = ({ onLogoClick }: NavbarProps) => {
   }, [searchQuery]);
 
   useEffect(() => {
+    const openLogin = () => setAuthModal("login");
+    window.addEventListener("binzo-open-login", openLogin);
+    return () => window.removeEventListener("binzo-open-login", openLogin);
+  }, []);
+
+  useEffect(() => {
     const savedLocation = localStorage.getItem("delivery_location_label");
     if (savedLocation && locationRequestId === 0) {
       setLocationLabel(savedLocation);
@@ -347,6 +353,7 @@ const Navbar = ({ onLogoClick }: NavbarProps) => {
 
   const handleAuthSuccess = async (loggedInUser: AuthUser) => {
     setUser(loggedInUser);
+    window.dispatchEvent(new Event("binzo-auth-changed"));
     setIsAccountOpen(false);
     await mergeLocalCart();
   };
@@ -358,6 +365,7 @@ const Navbar = ({ onLogoClick }: NavbarProps) => {
       localStorage.removeItem("access_token");
       localStorage.removeItem("refresh_token");
       setUser(null);
+      window.dispatchEvent(new Event("binzo-auth-changed"));
       setIsAccountOpen(false);
     }
   };

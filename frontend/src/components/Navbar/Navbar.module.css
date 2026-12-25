@@ -254,7 +254,7 @@
 }
 
 .cartButtonActive {
-  width: 132px;
+  width: 154px;
   justify-content: flex-start;
   padding: 0 1rem;
   background: #dce546;
@@ -269,15 +269,16 @@
 .cartSummary {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.15rem;
   font-size: 0.95rem;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .cartSummary strong {
   font-size: 1rem;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .cartSummary span {
