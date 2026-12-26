@@ -1,0 +1,16 @@
+.git
+.github
+.vscode
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!.env.example
+**/playwright-report
+**/test-results
+.storage-export
+supabase/.temp
+/*.pdf
+/*.png
